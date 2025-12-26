@@ -1,0 +1,783 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Chess Online • Rooms</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <script src="https://unpkg.com/chess.js@1.0.0/dist/chess.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
+
+  <style>
+    :root{
+      --bg0:#0b1020; --bg1:#0e1630;
+      --text:#e9eefc; --muted:rgba(233,238,252,.70);
+      --stroke:rgba(255,255,255,.10);
+      --card:rgba(255,255,255,.06);
+      --shadow: 0 18px 50px rgba(0,0,0,.55);
+      --radius:16px;
+
+      --accent:#7c5cff; --accent2:#22c1ff;
+
+      --tileLight:#d7dfea; --tileLight2:#cfd8e6;
+      --tileDark:#9fb0c6;  --tileDark2:#93a6bf;
+      --coordLight: rgba(20,30,55,.45);
+      --coordDark: rgba(255,255,255,.62);
+
+      --boardFrame: rgba(255,255,255,.10);
+      --boardShadow: 0 22px 60px rgba(0,0,0,.55);
+      --boardInner: inset 0 0 0 1px rgba(255,255,255,.08),
+                    inset 0 18px 40px rgba(255,255,255,.06);
+
+      --select: rgba(34,193,255,.22);
+      --selectStroke: rgba(34,193,255,.65);
+      --hintDot: rgba(124,92,255,.40);
+      --hintGlow: rgba(124,92,255,.22);
+      --last: rgba(56,210,122,.12);
+
+      --good:#38d27a; --warn:#ffcc66; --bad:#ff5a6a;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;
+      font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;
+      color:var(--text);
+      background:
+        radial-gradient(1200px 800px at 20% 15%, rgba(124,92,255,.25), transparent 55%),
+        radial-gradient(900px 700px at 85% 20%, rgba(34,193,255,.18), transparent 55%),
+        linear-gradient(180deg, var(--bg0), var(--bg1));
+      overflow-x:hidden;
+    }
+    .wrap{
+      max-width:1120px;
+      margin:0 auto;
+      padding:22px 16px 42px;
+      display:grid;
+      gap:16px;
+      grid-template-columns: 1.2fr .8fr;
+      align-items:start;
+    }
+    @media (max-width: 980px){ .wrap{grid-template-columns:1fr} }
+
+    .topbar{
+      grid-column:1/-1;
+      display:flex; gap:12px;
+      align-items:center; justify-content:space-between;
+      padding:14px 16px;
+      border:1px solid var(--stroke);
+      background:linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.03));
+      border-radius:var(--radius);
+      box-shadow: var(--shadow);
+      position:sticky; top:12px;
+      backdrop-filter: blur(10px);
+      z-index:10;
+    }
+    .brand{display:flex; align-items:center; gap:12px; min-width:0}
+    .logo{
+      width:40px;height:40px;border-radius:12px;
+      background:
+        radial-gradient(10px 10px at 30% 30%, rgba(255,255,255,.9), rgba(255,255,255,0) 60%),
+        linear-gradient(135deg, var(--accent), var(--accent2));
+      border:1px solid rgba(255,255,255,.18);
+      box-shadow: 0 10px 22px rgba(124,92,255,.22);
+      flex:0 0 auto;
+    }
+    .brand h1{margin:0;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .brand p{margin:2px 0 0;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+    .card{
+      border:1px solid var(--stroke);
+      background:linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.03));
+      border-radius:var(--radius);
+      box-shadow: var(--shadow);
+      overflow:hidden;
+    }
+    .hd{
+      padding:14px 16px;
+      display:flex; align-items:center; justify-content:space-between; gap:12px;
+      border-bottom:1px solid rgba(255,255,255,.08);
+    }
+    .hd h2{margin:0;font-size:14px}
+    .bd{padding:16px}
+
+    .pill{
+      padding:8px 10px;
+      border-radius:999px;
+      border:1px solid rgba(255,255,255,.14);
+      background:rgba(255,255,255,.06);
+      font-size:12px;
+      color:var(--muted);
+      display:flex; gap:8px; align-items:center; white-space:nowrap;
+    }
+    .pill b{color:var(--text)}
+    .dot{
+      width:10px;height:10px;border-radius:99px;
+      background: rgba(255,255,255,.25);
+      box-shadow: 0 0 0 3px rgba(255,255,255,.08);
+      flex:0 0 auto;
+    }
+    .dot.ok{background: var(--good); box-shadow: 0 0 0 3px rgba(56,210,122,.18)}
+    .dot.warn{background: var(--warn); box-shadow: 0 0 0 3px rgba(255,204,102,.18)}
+    .dot.bad{background: var(--bad); box-shadow: 0 0 0 3px rgba(255,90,106,.18)}
+
+    .row{display:flex; gap:10px; align-items:center; flex-wrap:wrap}
+    .field{display:grid; gap:6px}
+    .label{font-size:12px;color:var(--muted)}
+    input{
+      width:100%;
+      border:1px solid rgba(255,255,255,.12);
+      background:rgba(0,0,0,.18);
+      color:var(--text);
+      border-radius:12px;
+      padding:11px 12px;
+      outline:none;
+      font-size:13px;
+    }
+    input:focus{border-color: rgba(124,92,255,.55); box-shadow:0 0 0 4px rgba(124,92,255,.16)}
+    .btn{
+      border:1px solid rgba(255,255,255,.14);
+      background:rgba(255,255,255,.06);
+      color:var(--text);
+      padding:10px 12px;
+      border-radius:12px;
+      cursor:pointer;
+      font-weight:600;
+      font-size:13px;
+    }
+    .btn:hover{background:rgba(255,255,255,.10); border-color:rgba(255,255,255,.22)}
+    .btn.primary{
+      background:linear-gradient(135deg, rgba(124,92,255,.95), rgba(34,193,255,.85));
+      border-color:rgba(255,255,255,.22);
+    }
+    .btn.danger{background:rgba(255,90,106,.12); border-color:rgba(255,90,106,.35)}
+
+    .boardHeader{display:flex; justify-content:space-between; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:12px}
+
+    .board{
+      width:min(560px, 94vw);
+      aspect-ratio:1/1;
+      margin:0 auto;
+      display:grid;
+      grid-template-columns: repeat(8, 1fr);
+      border-radius:26px;
+      overflow:hidden;
+      border:1px solid var(--boardFrame);
+      box-shadow: var(--boardShadow);
+      background:rgba(255,255,255,.04);
+      position:relative;
+      user-select:none;
+      touch-action:manipulation;
+    }
+    .board::after{
+      content:"";
+      position:absolute; inset:0;
+      border-radius:26px;
+      pointer-events:none;
+      box-shadow: var(--boardInner);
+    }
+    .sq{
+      aspect-ratio:1/1;
+      display:flex; align-items:center; justify-content:center;
+      position:relative;
+      cursor:pointer;
+    }
+    .sq.light{background:linear-gradient(180deg, var(--tileLight), var(--tileLight2))}
+    .sq.dark{background:linear-gradient(180deg, var(--tileDark), var(--tileDark2))}
+    .sq .coord{
+      position:absolute; left:10px; bottom:10px;
+      font-size:12px; font-weight:700;
+      color:var(--coordLight); opacity:.9;
+      pointer-events:none;
+    }
+    .sq.dark .coord{color:var(--coordDark); opacity:.75}
+
+    .sq.sel::after{
+      content:""; position:absolute; inset:0;
+      background: var(--select);
+      outline: 2px solid var(--selectStroke);
+      outline-offset:-2px;
+    }
+    .sq.hint::after{
+      content:"";
+      position:absolute;
+      width:18px;height:18px;border-radius:99px;
+      background: var(--hintDot);
+      box-shadow: 0 0 0 9px var(--hintGlow);
+    }
+    .sq.captureHint::after{
+      content:"";
+      position:absolute; inset:0;
+      border:3px solid rgba(124,92,255,.55);
+      border-radius:14px;
+      margin:8px;
+      background: rgba(124,92,255,.08);
+    }
+    .sq.last::before{
+      content:"";
+      position:absolute; inset:0;
+      background: var(--last);
+    }
+
+    .piece{
+      width:72%;
+      height:72%;
+      display:block;
+      pointer-events:none;
+      filter: drop-shadow(0 10px 14px rgba(0,0,0,.22));
+    }
+    .piece.w .fill{ fill:#f7f9ff; }
+    .piece.w .stroke{ stroke:#0b1020; stroke-opacity:.35; }
+    .piece.b .fill{ fill:#1b233a; }
+    .piece.b .stroke{ stroke:#ffffff; stroke-opacity:.18; }
+
+    .moves{
+      max-height:260px;
+      overflow:auto;
+      display:grid;
+      gap:8px;
+      padding-right:4px;
+    }
+    .moveLine{
+      display:flex;
+      gap:10px;
+      align-items:center;
+      justify-content:space-between;
+      padding:10px 12px;
+      border-radius:12px;
+      border:1px solid rgba(255,255,255,.10);
+      background:rgba(0,0,0,.14);
+      font-size:13px;
+    }
+    .moveLine small{color:var(--muted)}
+    .kbd{
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      font-size:12px;
+      padding:2px 7px;
+      border-radius:8px;
+      background:rgba(255,255,255,.08);
+      border:1px solid rgba(255,255,255,.12);
+      color:var(--text);
+    }
+
+    /* Promotion modal */
+    .modal{position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(0,0,0,.55); z-index:1000; padding:16px}
+    .modal.show{display:flex}
+    .modalCard{
+      width:min(420px, 100%);
+      border-radius:18px;
+      border:1px solid rgba(255,255,255,.14);
+      background: rgba(10,14,30,.92);
+      box-shadow: var(--shadow);
+      padding:14px;
+    }
+    .modalTop{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px}
+    .modalTop h3{margin:0; font-size:14px}
+    .modalGrid{display:grid; grid-template-columns: repeat(4, 1fr); gap:10px}
+    .pick{
+      border:1px solid rgba(255,255,255,.14);
+      background: rgba(255,255,255,.06);
+      border-radius:14px;
+      padding:10px;
+      cursor:pointer;
+      display:flex; align-items:center; justify-content:center;
+    }
+    .pick:hover{background: rgba(255,255,255,.10); border-color: rgba(255,255,255,.22)}
+
+    .toast{position:fixed; right:14px; bottom:14px; width:min(420px, calc(100vw - 28px)); display:grid; gap:10px; z-index:999; pointer-events:none}
+    .toast .t{
+      pointer-events:auto;
+      padding:12px 14px;
+      border-radius:14px;
+      border:1px solid rgba(255,255,255,.14);
+      background: rgba(0,0,0,.55);
+      backdrop-filter: blur(10px);
+      box-shadow: var(--shadow);
+      font-size:13px;
+      display:flex; gap:10px; align-items:flex-start; justify-content:space-between;
+    }
+    .t .x{cursor:pointer;border:0;color:var(--muted);background:transparent;font-size:16px;padding:0 4px;line-height:1}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div class="brand">
+        <div class="logo"></div>
+        <div style="min-width:0">
+          <h1>Chess Online • Rooms</h1>
+          <p class="muted">Gerçek online WebSocket • Server-authoritative • Legal moves</p>
+        </div>
+      </div>
+      <div class="row" style="justify-content:flex-end">
+        <div class="pill"><span class="dot warn" id="connDot"></span><span id="connText">Bağlantı: bağlanıyor</span></div>
+        <button class="btn" id="btnFlip">Flip</button>
+        <button class="btn danger" id="btnLeave">Leave</button>
+      </div>
+    </div>
+
+    <!-- LEFT -->
+    <div class="card">
+      <div class="hd">
+        <h2>Oyun</h2>
+        <div class="row" style="justify-content:flex-end">
+          <div class="pill">Sen: <b id="meName">—</b></div>
+          <div class="pill">Rol: <b id="myRole">—</b></div>
+          <div class="pill">Oda: <span class="kbd" id="roomPill">—</span></div>
+        </div>
+      </div>
+      <div class="bd">
+        <div class="boardHeader">
+          <div class="pill">Sıra: <b id="turnText">—</b></div>
+          <div class="pill">Durum: <b id="stateText">—</b></div>
+          <div class="pill">İzleyici: <b id="specCount">0</b></div>
+        </div>
+        <div class="board" id="board"></div>
+      </div>
+    </div>
+
+    <!-- RIGHT -->
+    <div class="card">
+      <div class="hd">
+        <h2>Oda & Chat</h2>
+        <button class="btn primary" id="btnNew">New Game</button>
+      </div>
+      <div class="bd" style="display:grid; gap:12px">
+        <div class="field">
+          <div class="label">Nickname</div>
+          <input id="nick" placeholder="ör. DarkGamer" />
+        </div>
+        <div class="field">
+          <div class="label">Room ID</div>
+          <input id="room" placeholder="ör. dark-room-1" />
+        </div>
+        <div class="row">
+          <button class="btn primary" id="btnJoinW">Join (White)</button>
+          <button class="btn" id="btnJoinB">Join (Black)</button>
+          <button class="btn" id="btnSpectate">Spectate</button>
+        </div>
+
+        <div class="pill">
+          White: <b id="pW">—</b> • Black: <b id="pB">—</b>
+        </div>
+
+        <div class="card" style="box-shadow:none; border-radius:14px">
+          <div class="hd" style="border-bottom:1px solid rgba(255,255,255,.08)">
+            <h2>Hamleler</h2>
+            <div class="pill">SAN</div>
+          </div>
+          <div class="bd">
+            <div class="moves" id="moves"></div>
+          </div>
+        </div>
+
+        <div class="card" style="box-shadow:none; border-radius:14px">
+          <div class="hd" style="border-bottom:1px solid rgba(255,255,255,.08)">
+            <h2>Chat</h2>
+            <div class="pill">Enter</div>
+          </div>
+          <div class="bd" style="display:grid; gap:10px">
+            <div class="moves" id="chat" style="max-height:220px"></div>
+            <div class="row">
+              <input id="chatInput" placeholder="Mesaj..." />
+              <button class="btn" id="btnSend">Gönder</button>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- Promotion -->
+  <div class="modal" id="promoModal">
+    <div class="modalCard">
+      <div class="modalTop">
+        <h3>Terfi seç</h3>
+        <button class="btn" id="promoCancel">İptal</button>
+      </div>
+      <div class="modalGrid" id="promoGrid"></div>
+      <div class="pill" style="margin-top:10px">Vezir/Kale/Fil/At</div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+<script>
+  const $ = (s)=>document.querySelector(s);
+  const boardEl = $("#board");
+  const movesEl = $("#moves");
+  const chatEl  = $("#chat");
+  const toastEl = $("#toast");
+
+  function toast(msg){
+    const t=document.createElement("div");
+    t.className="t";
+    t.innerHTML=`<div style="padding-right:10px">${msg}</div><button class="x">×</button>`;
+    t.querySelector(".x").onclick=()=>t.remove();
+    toastEl.appendChild(t);
+    setTimeout(()=>{ if(t.isConnected) t.remove(); }, 4800);
+  }
+  function setConn(state, text){
+    const dot=$("#connDot");
+    dot.classList.remove("ok","warn","bad");
+    dot.classList.add(state);
+    $("#connText").textContent="Bağlantı: " + text;
+  }
+  function escapeHtml(s){
+    return (s||"").replace(/[&<>"']/g, ch => ({
+      "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"
+    }[ch]));
+  }
+
+  /* SVG pieces (same set) */
+  function pieceSVG(code){
+    if(!code) return "";
+    const side = code[0];
+    const t = code[1];
+    const cls = `piece ${side}`;
+    const common = `viewBox="0 0 64 64" class="${cls}" aria-hidden="true" focusable="false"`;
+    const stroke = `stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"`;
+    if(t==="P")return `<svg ${common}>
+      <circle class="fill" cx="32" cy="20" r="10"></circle>
+      <path class="fill" d="M22 34c0-6 5-10 10-10s10 4 10 10c0 3-1 5-2 7H24c-1-2-2-4-2-7Z"></path>
+      <path class="fill" d="M18 50c3-6 25-6 28 0v6H18v-6Z"></path>
+      <path class="stroke" fill="none" ${stroke} d="M22 34c0-6 5-10 10-10s10 4 10 10c0 3-1 5-2 7H24c-1-2-2-4-2-7Z"></path>
+      <path class="stroke" fill="none" ${stroke} d="M18 50c3-6 25-6 28 0"></path>
+    </svg>`;
+    if(t==="R")return `<svg ${common}>
+      <path class="fill" d="M18 18h28v10H18V18Zm4 10v6h20v-6H22Z"></path>
+      <path class="fill" d="M22 34h20l4 10H18l4-10Z"></path>
+      <path class="fill" d="M16 54c2-6 30-6 32 0v6H16v-6Z"></path>
+      <path class="stroke" fill="none" ${stroke} d="M18 18h28v10H18V18Zm4 10v6h20v-6H22Z"></path>
+      <path class="stroke" fill="none" ${stroke} d="M22 34h20l4 10H18l4-10Z"></path>
+      <path class="stroke" fill="none" ${stroke} d="M16 54c2-6 30-6 32 0"></path>
+      <path class="stroke" fill="none" ${stroke} d="M22 18v-4M32 18v-4M42 18v-4"></path>
+    </svg>`;
+    if(t==="N")return `<svg ${common}>
+      <path class="fill" d="M22 52c2-11 2-23 8-30 5-6 14-6 18 0-6 2-10 6-10 12 0 6 4 10 10 12-5 6-16 8-26 6Z"></path>
+      <path class="fill" d="M18 56c2-6 28-6 30 0v4H18v-4Z"></path>
+      <path class="stroke" fill="none" ${stroke} d="M22 52c2-11 2-23 8-30 5-6 14-6 18 0-6 2-10 6-10 12 0 6 4 10 10 12-5 6-16 8-26 6Z"></path>
+      <path class="stroke" fill="none" ${stroke} d="M18 56c2-6 28-6 30 0"></path>
+      <path class="stroke" fill="none" ${stroke} d="M33 25c-2 1-3 2-3 4"></path>
+    </svg>`;
+    if(t==="B")return `<svg ${common}>
+      <path class="fill" d="M32 12c6 5 10 10 10 16 0 6-3 10-6 13H28c-3-3-6-7-6-13 0-6 4-11 10-16Z"></path>
+      <path class="fill" d="M26 41h12l4 9H22l4-9Z"></path>
+      <path class="fill" d="M18 54c3-6 25-6 28 0v6H18v-6Z"></path>
+      <path class="stroke" fill="none" ${stroke} d="M32 12c6 5 10 10 10 16 0 6-3 10-6 13H28c-3-3-6-7-6-13 0-6 4-11 10-16Z"></path>
+      <path class="stroke" fill="none" ${stroke} d="M26 41h12l4 9H22l4-9Z"></path>
+      <path class="stroke" fill="none" ${stroke} d="M18 54c3-6 25-6 28 0"></path>
+      <path class="stroke" fill="none" ${stroke} d="M32 19v9"></path>
+      <circle class="stroke" fill="none" ${stroke} cx="32" cy="18" r="3"></circle>
+    </svg>`;
+    if(t==="Q")return `<svg ${common}>
+      <path class="fill" d="M18 26l6-10 8 10 8-10 6 10-4 18H22l-4-18Z"></path>
+      <path class="fill" d="M22 44h20l4 8H18l4-8Z"></path>
+      <path class="fill" d="M16 56c2-6 30-6 32 0v4H16v-4Z"></path>
+      <path class="stroke" fill="none" ${stroke} d="M18 26l6-10 8 10 8-10 6 10-4 18H22l-4-18Z"></path>
+      <path class="stroke" fill="none" ${stroke} d="M22 44h20l4 8H18l4-8Z"></path>
+      <path class="stroke" fill="none" ${stroke} d="M16 56c2-6 30-6 32 0"></path>
+      <circle class="stroke" fill="none" ${stroke} cx="24" cy="18" r="3"></circle>
+      <circle class="stroke" fill="none" ${stroke} cx="32" cy="20" r="3"></circle>
+      <circle class="stroke" fill="none" ${stroke} cx="40" cy="18" r="3"></circle>
+    </svg>`;
+    return `<svg ${common}>
+      <path class="fill" d="M28 14h8v8h8v8h-8v6H28v-6h-8v-8h8v-8Z"></path>
+      <path class="fill" d="M24 36h16l4 10H20l4-10Z"></path>
+      <path class="fill" d="M16 54c2-6 30-6 32 0v6H16v-6Z"></path>
+      <path class="stroke" fill="none" ${stroke} d="M28 14h8v8h8v8h-8v6H28v-6h-8v-8h8v-8Z"></path>
+      <path class="stroke" fill="none" ${stroke} d="M24 36h16l4 10H20l4-10Z"></path>
+      <path class="stroke" fill="none" ${stroke} d="M16 54c2-6 30-6 32 0"></path>
+    </svg>`;
+  }
+
+  function codeFromPiece(p){
+    if(!p) return null;
+    const map={p:"P",r:"R",n:"N",b:"B",q:"Q",k:"K"};
+    return p.color + map[p.type];
+  }
+
+  // Local view model
+  const game = new Chess();
+  let snap = null;
+  let ui = { flipped:false, selected:null, legal:[], last:null, myRole:"none", roomId:null };
+
+  // Socket
+  const socket = io();
+  setConn("warn","bağlanıyor");
+
+  socket.on("connect", ()=> setConn("ok","online"));
+  socket.on("disconnect", ()=> setConn("bad","koptu"));
+  socket.on("room:error", (msg)=> toast("⛔ " + msg));
+
+  socket.on("room:joined", ({role, snapshot})=>{
+    ui.myRole = role;
+    ui.roomId = snapshot.roomId;
+    applySnapshot(snapshot);
+    toast(role==="spectator" ? "👀 İzleyici olarak girdin" : (role==="w" ? "⚪ Beyazsın" : "⚫ Siyahsın"));
+  });
+
+  socket.on("room:update", (snapshot)=>{
+    applySnapshot(snapshot);
+  });
+
+  socket.on("game:illegal", (msg)=> toast("⛔ " + msg));
+  socket.on("chat:new", (m)=> appendChat(m.from, m.text, m.ts));
+
+  function applySnapshot(s){
+    snap = s;
+    game.load(s.fen);
+    ui.selected=null; ui.legal=[];
+    $("#roomPill").textContent = s.roomId || "—";
+    $("#myRole").textContent = ui.myRole;
+    $("#meName").textContent = ($("#nick").value || "anon");
+    $("#turnText").textContent = s.turn==="w" ? "Beyaz" : "Siyah";
+    $("#stateText").textContent =
+      s.status==="checkmate" ? "Şah Mat" :
+      s.status==="stalemate" ? "Pat" :
+      s.status==="draw" ? "Berabere" :
+      s.status==="check" ? "Şah!" : "Oynanıyor";
+
+    $("#specCount").textContent = String(s.spectatorsCount || 0);
+    $("#pW").textContent = s.players.w ? s.players.w.name : "—";
+    $("#pB").textContent = s.players.b ? s.players.b.name : "—";
+
+    renderBoard();
+    renderMoves();
+    renderChatInit(s.chat || []);
+  }
+
+  function canMoveNow(){
+    if(!snap) return false;
+    if(ui.myRole!=="w" && ui.myRole!=="b") return false;
+    if(snap.status!=="playing" && snap.status!=="check") return false;
+    return snap.turn === ui.myRole;
+  }
+
+  function displaySquares(){
+    const squares=[];
+    for(let i=0;i<64;i++){
+      let r=Math.floor(i/8), c=i%8;
+      if(ui.flipped){ r=7-r; c=7-c; }
+      const file="abcdefgh"[c];
+      const rank=(8-r);
+      squares.push(file+rank);
+    }
+    return squares;
+  }
+
+  function rcFromSquare(sq){
+    const c="abcdefgh".indexOf(sq[0]);
+    const r=8-parseInt(sq[1],10);
+    return [r,c];
+  }
+
+  function renderBoard(){
+    boardEl.innerHTML="";
+    const squares=displaySquares();
+    for(let i=0;i<64;i++){
+      const sqName=squares[i];
+      const [r,c]=rcFromSquare(sqName);
+      const light=((r+c)%2===0);
+
+      const sq=document.createElement("div");
+      sq.className="sq "+(light?"light":"dark");
+      sq.dataset.sq=sqName;
+
+      const coord=document.createElement("div");
+      coord.className="coord";
+      coord.textContent=sqName;
+      sq.appendChild(coord);
+
+      const p=game.get(sqName);
+      if(p){
+        const holder=document.createElement("div");
+        holder.innerHTML=pieceSVG(codeFromPiece(p));
+        sq.appendChild(holder);
+      }
+
+      if(ui.selected===sqName) sq.classList.add("sel");
+      if(ui.legal.some(m=>m.to===sqName)){
+        const isCapture = ui.legal.some(m=>m.to===sqName && (m.flags.includes("c") || m.flags.includes("e")));
+        sq.classList.add(isCapture ? "captureHint" : "hint");
+      }
+
+      sq.addEventListener("click", ()=> onSquareClick(sqName));
+      boardEl.appendChild(sq);
+    }
+  }
+
+  function renderMoves(){
+    movesEl.innerHTML="";
+    const hist = game.history({verbose:true});
+    if(!hist.length){
+      const d=document.createElement("div");
+      d.className="moveLine";
+      d.innerHTML=`<div class="muted">Henüz hamle yok.</div><small></small>`;
+      movesEl.appendChild(d);
+      return;
+    }
+    hist.slice().reverse().forEach((m, idx)=>{
+      const line=document.createElement("div");
+      line.className="moveLine";
+      const num = hist.length - idx;
+      line.innerHTML=`<div><b>${num}.</b> <span class="kbd">${escapeHtml(m.san)}</span> <span class="muted">${m.from}→${m.to}</span></div><small>${m.promotion?"promo":""}</small>`;
+      movesEl.appendChild(line);
+    });
+  }
+
+  // Promotion
+  const promoModal=$("#promoModal");
+  const promoGrid=$("#promoGrid");
+  let promoPending=null; // {from,to,color}
+
+  function openPromotion(from,to,color){
+    promoPending={from,to,color};
+    promoGrid.innerHTML="";
+    const pieces=["q","r","b","n"];
+    for(const p of pieces){
+      const code=(color==="w"?"w":"b")+({q:"Q",r:"R",b:"B",n:"N"}[p]);
+      const btn=document.createElement("button");
+      btn.className="pick";
+      btn.innerHTML=pieceSVG(code);
+      btn.onclick=()=>{ promoModal.classList.remove("show"); doMove(from,to,p); };
+      promoGrid.appendChild(btn);
+    }
+    promoModal.classList.add("show");
+  }
+  $("#promoCancel").onclick=()=>{ promoPending=null; promoModal.classList.remove("show"); };
+
+  function needsPromotion(from,to){
+    const piece=game.get(from);
+    if(!piece || piece.type!=="p") return false;
+    const toRank=parseInt(to[1],10);
+    return (piece.color==="w" && toRank===8) || (piece.color==="b" && toRank===1);
+  }
+
+  function onSquareClick(sq){
+    if(!snap) return;
+    if(!canMoveNow()){
+      // allow selection even if not your turn? chess.com allows viewing; keep simple:
+      // just ignore move attempts
+    }
+
+    const clicked=game.get(sq);
+
+    if(!ui.selected){
+      if(clicked && clicked.color===snap.turn){
+        ui.selected=sq;
+        ui.legal = game.moves({square:sq, verbose:true});
+        renderBoard();
+      }
+      return;
+    }
+
+    const from=ui.selected;
+
+    if(clicked && clicked.color===snap.turn){
+      ui.selected=sq;
+      ui.legal = game.moves({square:sq, verbose:true});
+      renderBoard();
+      return;
+    }
+
+    const cand = ui.legal.find(m=>m.to===sq);
+    if(!cand){
+      ui.selected=null; ui.legal=[];
+      renderBoard();
+      return;
+    }
+
+    // If it's not your turn / not player, block (server will also block)
+    if(!canMoveNow()){
+      toast("⛔ Sıra sende değil / izleyicisin.");
+      ui.selected=null; ui.legal=[];
+      renderBoard();
+      return;
+    }
+
+    if(needsPromotion(from,sq)){
+      openPromotion(from,sq,snap.turn);
+      return;
+    }
+    doMove(from,sq,null);
+  }
+
+  function doMove(from,to,promotion){
+    // Optimistic UI? We can, but safest: send to server and wait snapshot update.
+    socket.emit("game:move", {from,to,promotion});
+    ui.selected=null; ui.legal=[];
+    renderBoard();
+  }
+
+  // Chat
+  function appendChat(from,text,ts){
+    const line=document.createElement("div");
+    line.className="moveLine";
+    line.innerHTML=`<div><b>${escapeHtml(from)}:</b> ${escapeHtml(text)}</div><small>${new Date(ts||Date.now()).toLocaleTimeString()}</small>`;
+    chatEl.appendChild(line);
+    chatEl.scrollTop=chatEl.scrollHeight;
+  }
+  function renderChatInit(list){
+    chatEl.innerHTML="";
+    list.forEach(m=>appendChat(m.from,m.text,m.ts));
+  }
+  function sendChat(){
+    const text=($("#chatInput").value||"").trim();
+    if(!text) return;
+    $("#chatInput").value="";
+    socket.emit("chat:send", {text});
+  }
+  $("#btnSend").onclick=sendChat;
+  $("#chatInput").addEventListener("keydown",(e)=>{ if(e.key==="Enter") sendChat(); });
+
+  // Join buttons
+  function setNick(){
+    const nick = ($("#nick").value||"").trim();
+    socket.emit("user:setNick", nick);
+  }
+  $("#nick").addEventListener("change", setNick);
+
+  function join(prefer){
+    const roomId=($("#room").value||"").trim();
+    setNick();
+    socket.emit("room:join", {roomId, prefer});
+  }
+  $("#btnJoinW").onclick=()=>join("w");
+  $("#btnJoinB").onclick=()=>join("b");
+  $("#btnSpectate").onclick=()=>join("spectate"); // server will seat if free; else spectator
+
+  $("#btnNew").onclick=()=> socket.emit("game:new");
+
+  $("#btnFlip").onclick=()=>{ ui.flipped=!ui.flipped; renderBoard(); };
+
+  $("#btnLeave").onclick=()=>{
+    socket.emit("room:leave");
+    ui.myRole="none"; ui.roomId=null; snap=null;
+    $("#roomPill").textContent="—";
+    $("#myRole").textContent="—";
+    $("#turnText").textContent="—";
+    $("#stateText").textContent="—";
+    movesEl.innerHTML="";
+    boardEl.innerHTML="";
+    toast("🚪 Ayrıldın.");
+  };
+
+  // Boot: parse URL params
+  (function boot(){
+    const u=new URL(location.href);
+    const room=u.searchParams.get("room")||"";
+    const nick=u.searchParams.get("nick")||"";
+    if(room) $("#room").value=room;
+    if(nick) $("#nick").value=nick;
+    setNick();
+    toast("Hazır ✅ Room ID girip Join yap.");
+  })();
+</script>
+</body>
+</html>
